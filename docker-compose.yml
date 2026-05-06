@@ -1,0 +1,60 @@
+# Optional local stack: `docker compose up -d`
+# Influx: use DOCKER_INFLUXDB_INIT_ADMIN_TOKEN value as INFLUX_TOKEN in .env
+# Postgres: host port 5435 (change left side if 5435 is taken on your machine)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    ports: ["5435:5432"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: universal_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d universal_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  mongo:
+    image: mongo:7
+    ports: ["27017:27017"]
+
+  cassandra:
+    image: cassandra:4
+    ports: ["9042:9042"]
+    environment:
+      JVM_OPTS: "-Xms512m -Xmx512m"
+
+  neo4j:
+    image: neo4j:5
+    ports: ["7474:7474", "7687:7687"]
+    environment:
+      NEO4J_AUTH: neo4j/password
+
+  influxdb:
+    image: influxdb:2.7
+    ports: ["8086:8086"]
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: adminpassword123
+      DOCKER_INFLUXDB_INIT_ORG: universal
+      DOCKER_INFLUXDB_INIT_BUCKET: crud
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: dev-token-change-me
+
+  elasticsearch:
+    image: elasticsearch:8.12.2
+    ports: ["9200:9200"]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.0
+    ports: ["6333:6333"]

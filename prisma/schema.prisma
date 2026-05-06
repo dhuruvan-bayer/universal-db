@@ -1,0 +1,18 @@
+// Universal entity store (SQL adapter): one row per (type, id), attrs as JSON text.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Entity {
+  type  String @db.Text
+  id    String @db.Text
+  attrs String @db.Text
+
+  @@id([type, id])
+  @@map("entities")
+}
