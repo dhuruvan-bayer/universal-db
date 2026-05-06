@@ -1,147 +1,217 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Universal DB (univeral-db)
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A **NestJS** service that exposes one JSON API for **create, read, update, and delete** against **many different databases** at once. Clients always call the same endpoint; the server routes each **entity `type`** to the right engine (PostgreSQL, Redis, MongoDB, Cassandra, Neo4j, InfluxDB 2, Elasticsearch, Qdrant, or in-memory).
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+**Why it exists:** Demonstrate a single **CRUD contract** while storage stays native per backend—useful for hackathons, prototypes, or teaching how multiple data stores can sit behind one gateway.
 
-## Description
+---
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## What this repo does
 
-### Universal CRUD gateway (`POST /crud`)
+| Piece | Role |
+|-------|------|
+| **`POST /crud`** | Single entry point. Body: `op`, `type`, optional `id`, optional `attrs`. |
+| **`ENTITY_ROUTING`** | Maps string `type` (e.g. `User`, `Article`) → adapter (sql, kv, document, …). See [`src/config/routing.ts`](src/config/routing.ts). |
+| **Adapters** | Each implements the same interface: `create`, `get`, `update`, `delete` for that store. |
+| **`GET /health`** | Process is up. |
+| **`GET /ready`** | Pings backends that are configured in `.env`. |
+| **`docker-compose.yml`** | Optional local stack for every external dependency. |
 
-Entity `type` → storage is defined in [`src/config/routing.ts`](src/config/routing.ts). Same JSON for every backend; only env + routing change.
+**Out of scope:** This is not a production API gateway (auth, RBAC, rate limits, schema validation per type are minimal). It is a focused **CRUD lab** with real drivers.
 
-| Example `type`  | Adapter / category | Env (see `.env.example`) |
-|-------------------|--------------------|-------------------------|
-| `User`            | `sql` (PostgreSQL via Prisma) | `DATABASE_URL` (compose: host port **5435**) |
-| `Session`         | `kv` (Redis) | `REDIS_URL` |
-| `Sandbox`         | `memory` | — |
-| `Article`         | `document` (MongoDB) | `MONGODB_URI` |
-| `InventoryRow`    | `widecolumn` (Cassandra) | `CASSANDRA_*` |
-| `SocialNode`      | `graph` (Neo4j) | `NEO4J_*` |
-| `Telemetry`       | `ts_influx` (InfluxDB 2) | `INFLUX_*` |
-| `SearchDoc`       | `search` (Elasticsearch) | `ELASTICSEARCH_URL` |
-| `VectorItem`      | `vector` (Qdrant, zero-vector CRUD) | `QDRANT_URL` |
+---
 
-- **POST `/crud`** — `{ "op": "create"|"get"|"update"|"delete", "type": "...", "id"?, "attrs"? }`. Same response shape for all backends.
-- **GET `/health`** — liveness. **GET `/ready`** — pings every backend that is configured in `.env`.
+## How you use it
 
-Local databases: [`docker-compose.yml`](docker-compose.yml) — includes **PostgreSQL** on host port **5435** (container still listens on `5432`). If that port is busy, edit `docker-compose.yml` and `DATABASE_URL` to use another host port. Run:
+### As an API consumer
+
+1. Start the app and dependencies (see [Quick start](#quick-start)).
+2. Send **`POST http://<host>:<port>/crud`** with `Content-Type: application/json`.
+3. Use a **`type`** that exists in routing (table below).
+4. Use **`op`**: `create` | `get` | `update` | `delete` as required.
+
+**Create** (server assigns `id` if you omit it):
+
+```json
+{ "op": "create", "type": "User", "attrs": { "email": "you@example.com" } }
+```
+
+**Read / update / delete** (supply `id` from a previous create):
+
+```json
+{ "op": "get", "type": "User", "id": "<uuid>" }
+```
+
+```json
+{ "op": "update", "type": "User", "id": "<uuid>", "attrs": { "email": "new@example.com" } }
+```
+
+```json
+{ "op": "delete", "type": "User", "id": "<uuid>" }
+```
+
+**Successful entity response:**
+
+```json
+{
+  "ok": true,
+  "result": { "id": "<uuid>", "type": "User", "attrs": { } }
+}
+```
+
+**Successful delete:**
+
+```json
+{
+  "ok": true,
+  "result": { "deleted": true, "id": "<uuid>", "type": "User" }
+}
+```
+
+**Error:**
+
+```json
+{
+  "ok": false,
+  "error": { "code": "VALIDATION | NOT_FOUND | CONFLICT | INTERNAL", "message": "..." }
+}
+```
+
+`curl` example:
+
+```bash
+curl -sS -X POST http://localhost:3000/crud \
+  -H 'Content-Type: application/json' \
+  -d '{"op":"create","type":"Sandbox","attrs":{"note":"hello"}}' | jq .
+```
+
+### As a developer extending the project
+
+1. Add or change routing in **`src/config/routing.ts`** (wire a `type` to an `AdapterKind`).
+2. Implement or reuse an adapter under **`src/adapters/`** and register it in **`src/crud/crud-router.service.ts`** / **`src/crud/crud.module.ts`** as needed.
+3. Add backend config in **`src/backends/`** if a new driver is introduced.
+4. Extend **`MISSING`** hints in **`src/crud/crud.service.ts`** if you add adapter kinds requiring env vars.
+5. Run **`pnpm run smoke`** and **`pnpm run test:e2e`** before you rely on behavior.
+
+Demo script and deep walkthrough (including manual checks in Docker for Cassandra, Neo4j, Influx): **[`SHOWCASE.md`](SHOWCASE.md)**.
+
+---
+
+## Entity `type` → storage
+
+| Example `type` | Adapter kind | Typical env vars |
+|----------------|--------------|-------------------|
+| `Sandbox` | `memory` | None |
+| `User` | `sql` (PostgreSQL via Prisma) | `DATABASE_URL` |
+| `Session` | `kv` (Redis) | `REDIS_URL` |
+| `Article` | `document` (MongoDB) | `MONGODB_URI`, `MONGODB_DATABASE` |
+| `InventoryRow` | `widecolumn` (Cassandra) | `CASSANDRA_CONTACT_POINTS`, `CASSANDRA_LOCAL_DC`, `CASSANDRA_KEYSPACE` |
+| `SocialNode` | `graph` (Neo4j) | `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `NEO4J_DATABASE` |
+| `Telemetry` | `ts_influx` (InfluxDB 2) | `INFLUX_URL`, `INFLUX_TOKEN`, `INFLUX_ORG`, `INFLUX_BUCKET` |
+| `SearchDoc` | `search` (Elasticsearch) | `ELASTICSEARCH_URL`, optional `ELASTICSEARCH_INDEX` |
+| `VectorItem` | `vector` (Qdrant) | `QDRANT_URL`, optional `QDRANT_COLLECTION` |
+
+Details and defaults live in [`.env.example`](.env.example).
+
+**Elasticsearch:** The server image in Compose is **Elasticsearch 8**. The Node client is pinned to **`@elastic/elasticsearch` v8** so API headers match the cluster (v9 clients target ES 9 and break against ES 8).
+
+---
+
+## Quick start
+
+### Prerequisites
+
+- Node.js and **pnpm**
+- Docker (recommended for databases)
+
+### 1. Clone and install
+
+```bash
+pnpm install
+```
+
+### 2. Start databases (optional one-liner)
+
+From this directory:
 
 ```bash
 docker compose up -d
 ```
 
-Copy [`.env.example`](.env.example) to `.env` (or use the committed template). `INFLUX_TOKEN` must match `DOCKER_INFLUXDB_INIT_ADMIN_TOKEN` in compose (`dev-token-change-me`).
+Compose maps **PostgreSQL** to host port **5435** (see [`docker-compose.yml`](docker-compose.yml)). If `5435` is in use on your machine, change the left side of the ports mapping **and** `DATABASE_URL`.
+
+### 3. Configure environment
+
+```bash
+cp .env.example .env
+```
+
+Edit **`.env`**. **`INFLUX_TOKEN`** must match **`DOCKER_INFLUXDB_INIT_ADMIN_TOKEN`** in `docker-compose.yml` (default demo token is documented there).
+
+Never commit **`.env`**—it is **gitignored**. Only **`.env.example`** belongs in Git.
+
+### 4. Prepare PostgreSQL schema
 
 ```bash
 pnpm prisma generate
 pnpm prisma db push
+```
+
+### 5. Run the API
+
+```bash
 pnpm run start:dev
 ```
 
-Smoke-test every adapter (requires app running + `jq`):
+Default port **`3000`** (override with `PORT` in `.env`).
+
+### 6. Verify
 
 ```bash
-chmod +x scripts/smoke-all-adapters.sh
-./scripts/smoke-all-adapters.sh
+curl -s http://localhost:3000/health | jq .
+curl -s http://localhost:3000/ready   | jq .
+pnpm run smoke
 ```
 
-Example:
+**Smoke test** expects the app reachable at `http://localhost:3000` and **`jq`** installed. It runs **create + get** for each routed entity type.
 
-```bash
-curl -s -X POST http://localhost:3000/crud -H 'Content-Type: application/json' \
-  -d '{"op":"create","type":"User","attrs":{"email":"a@b.com"}}'
+---
+
+## Scripts
+
+| Command | Meaning |
+|---------|---------|
+| `pnpm run start:dev` | Dev server with reload |
+| `pnpm run build` then `pnpm run start:prod` | Production-style run |
+| `pnpm run smoke` | End-to-end create/get per adapter |
+| `pnpm run test` | Unit tests |
+| `pnpm run test:e2e` | E2E (loads `.env` via test harness) |
+| `bash scripts/demo-crud.sh` | Scripted curls (needs `jq`) |
+
+---
+
+## Project layout (high level)
+
+```
+src/
+  config/routing.ts     # type → adapter kind
+  crud/                 # HTTP + orchestration + validation
+  adapters/             # Per–data-store CRUD
+  backends/             # Clients (ES, Cassandra, Neo4j, …)
+  prisma/, redis/       # DB-specific bootstrapping
+prisma/schema.prisma    # SQL entities table for Prisma
+test/                   # E2e specs + env bootstrap
+SHOWCASE.md             # Demo script & manual verification
 ```
 
-Optional: `./scripts/demo-crud.sh` (requires `jq`).
-
-## Project setup
-
-```bash
-$ pnpm install
-```
-
-## Compile and run the project
-
-```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
-```
-
-## Run tests
-
-```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+---
 
 ## License
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+See **`package.json`** (`private`: true — adjust if you open-source the repo).
+
+---
+
+## Credits
+
+Built with **[NestJS](https://nestjs.com/)**.
